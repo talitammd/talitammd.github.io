@@ -1,0 +1,16 @@
+{
+  "name": "Miles",
+  "title": "Miles 的知识主页",
+  "description": "Miles 的个人知识主页：按专题归档的学习笔记，聚焦 Java 后端与 AI 应用工程。",
+  "eyebrow": "Knowledge Base / Java Backend & AI",
+  "hero_title": "Miles",
+  "hero_lines": [
+    "Java 后端工程师，专注 AI 应用工程。",
+    "按专题归档学习笔记与项目复盘。",
+    "概念讲人话，示例可运行，结论有出处。"
+  ],
+  "card_role": "Java 后端 · AI 应用工程",
+  "card_caption": "把学到的东西，写成能复用的笔记。",
+  "card_three": "每篇笔记都讲清三件事：是什么、为什么、怎么用。",
+  "intro": "我是 Miles，专注 Java 后端与 AI 应用工程。这里按专题整理学习笔记与项目复盘，长期更新。"
+}
