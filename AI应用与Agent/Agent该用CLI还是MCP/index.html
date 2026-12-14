@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 该用 CLI 还是 MCP：一行命令，省下 14,000 个 token · Miles 的知识主页</title>
+<meta name="description" content="MCP 工具说明吃上下文、来回调度慢，CLI 一行命令跑到底">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='44' font-family='Helvetica,Arial' font-size='34' font-weight='600' fill='%23fff' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body id="top">
+<div class="atmosphere" aria-hidden="true"><span class="dune dune-one"></span><span class="dune dune-two"></span><span class="dune dune-three"></span></div>
+<header class="site-header">
+<a class="brand" href="../../index.html"><span class="brand-mark">M</span><span><strong>Miles</strong><small>知识主页</small></span></a>
+<nav class="site-nav" aria-label="主导航"><a href="../../index.html">首页</a><a href="../../about.html">关于</a></nav>
+<a class="nav-cta" href="https://github.com/talitammd" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.36-3.87-1.36-.53-1.32-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.75 2.7 1.25 3.36.95.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.05.78 2.13v3.16c0 .31.2.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg></a>
+</header>
+
+<main class="detail-page">
+<nav class="breadcrumb"><a href="../../index.html">首页</a><span>/</span><a href="../../AI应用与Agent/index.html">AI 应用与 Agent</a><span>/</span><span>Agent 该用 CLI 还是 MCP：一行命令，省下 14,000 个 token</span></nav>
+<div class="post-wrap"><article class="post">
+<header class="page-hero"><h1>Agent 该用 CLI 还是 MCP：一行命令，省下 14,000 个 token</h1><p class="page-meta"><time datetime="2026-12-14">2026-12-14</time></p></header>
+<h2 id="s1">这一讲解决什么问题<a class="anchor" href="#s1" aria-label="段落链接"></a></h2>
+<p>给 Agent 配工具时，MCP（Model Context Protocol，模型上下文协议——把工具包装成标准接口给大模型调用的协议）看起来是"官方标准"，但一批头部团队正在往回走：用几十年前就有的 CLI（Command Line Interface，命令行程序）解决问题。为什么会出现这种"开倒车"？两个实在的账：MCP 把全部工具的说明书塞进大模型上下文——又贵又挤占空间；MCP 流程里模型是调度中心，每一步都回模型等响应——又慢。而 CLI 只需要一个 bash 工具加一行命令。但 CLI 不是免费午餐，MCP 也不是一无是处——这篇把两边账都算清楚。</p>
+<h2 id="s2">什么时候会用到<a class="anchor" href="#s2" aria-label="段落链接"></a></h2>
+<ul><li>给 Agent / 内部自动化选工具接入方式（接 MCP server，还是直接调 CLI）时</li><li>发现 Agent 上下文被工具说明吃掉一大块、token 账单变贵时</li><li>设计内部运维/业务 CLI，想让 Agent 也能直接用起来时</li></ul>
+<h2 id="s3">核心概念<a class="anchor" href="#s3" aria-label="段落链接"></a></h2>
+<h3 id="s4">1. token 账：工具说明书全进上下文<a class="anchor" href="#s4" aria-label="段落链接"></a></h3>
+<p>MCP 模式下，程序（Claude Code、Codex 这类客户端）会把<strong>所有可用工具的元信息</strong>——名称、功能描述、入参格式、参数说明——随问题一起发给模型。课程里实测了一个 GitHub MCP server：</p>
+<table><thead><tr><th>项目</th><th>数据（课程实测）</th></tr></thead><tbody><tr><td>工具数量</td><td>44 个（list_issues、create_branch……）</td></tr><tr><td>单个工具说明</td><td>约 67 行</td></tr><tr><td>44 个工具合计</td><td>1683 行、63,703 字符</td></tr><tr><td>折算 token</td><td>约 14,268 个</td></tr><tr><td>按 Claude Sonnet 价格</td><td>约 0.3 元，<strong>还没算模型输出</strong></td></tr></tbody></table>
+<p>一个 server 就吃掉一万四 token；多装几个，光工具说明就好几块钱。有弹幕给了个实测对照：Claude Code 普通启动常驻 token 约 20K，精简模式启动约 4K——工具说明占了相当大一块（弹幕转述，数字未核实）。换成 CLI：只发一个 bash 工具，说明十几行，核心就一句"传 command 参数，值是要执行的命令"——token 消耗几乎可以忽略。</p>
+<p>这两种模式的本质区别，弹幕里有一条总结得很准：<strong>MCP 是全披露，CLI 是渐进式披露</strong>——MCP 把全部工具说明常驻上下文，每次请求都得付；CLI/skill 平时什么都不占，用到时才读一次 <code>--help</code>（补充：偶尔一次花大钱和每次都花大钱，成本结构完全不同；企业上万次调用，省的就是真金白银）。</p>
+<p>模型怎么知道 gh、git、grep 这些命令的用法？训练语料里见过海量用法，早就内化了——像老程序员报 git 命令不用翻文档。<strong>冷门或自研 CLI 怎么办：补一份说明文档，工程上这就是 agent skill——本质是给模型看的说明书</strong>。</p>
+<p>一个诚实的反方声音（弹幕观点）：模型没学过的自研工具，加上 skill 文档后并不比 MCP 省 token——因为说明还是得传。差别只剩"用时才读"（渐进式披露）和"常驻"（全披露），以及流水线一次跑到底 vs 逐步调度。选型时别把"省 token"当成 CLI 的无条件优点。</p>
+<h3 id="s5">2. 调度账：模型当调度中心，还是一行命令跑到底<a class="anchor" href="#s5" aria-label="段落链接"></a></h3>
+<p>同一个需求（挑出横版照片→加水印→上传服务器），两种模式链路对比：</p>
+<pre><code>MCP 模式：模型是调度中心，每步都要回它等响应
+  模型─读目录工具→模型─图片信息工具→模型─水印工具→模型─上传工具→模型
+        └──────────── 每个工具跑完，结果都要回模型，它才能决定下一步 ────┘
+
+CLI 模式：一次调用，本地全自动跑完
+  模型 ──→ bash("exiftool 筛横版照片 | imagemagick 加水印 &amp;&amp; scp 上传") ──→ 结果回模型，收工
+</code></pre>
+<p>CLI 为什么能一条命令干一串活：两个不起眼的符号——竖杠 <code>|</code> 把上游结果传给下游、<code>&amp;&amp;</code> 上一步成功才跑下一步——把独立工具串成完整流程。背后是 Unix 几十年前的设计哲学：<strong>每个工具只做一件事、做到极致，工具间自由组合</strong>。exiftool 只管读元数据、imagemagick 只管处理图像、scp 只管传文件，互不干涉却无缝协作。</p>
+<table><thead><tr><th>需求一变（筛 4K / 转 PNG / 只传三张）</th><th>MCP</th><th>CLI</th></tr></thead><tbody><tr><td>应对方式</td><td>工具得重新开发</td><td>改参数、重新拼命令，几秒</td></tr></tbody></table>
+<h3 id="s6">3. MCP 的两张王牌：可控、安全<a class="anchor" href="#s6" aria-label="段落链接"></a></h3>
+<p>CLI 的灵活是双刃剑——什么都能做，也意味着什么都能搞砸：</p>
+<table><thead><tr><th></th><th>CLI</th><th>MCP</th></tr></thead><tbody><tr><td>可控（不易出错）</td><td>文件名带单引号会破坏命令引号结构、直接报错；命令越复杂越容易错，错得还隐蔽</td><td>文件名老老实实躺在 JSON 字段里，JSON 有转义规则、参数边界清晰，单引号空格都不影响执行</td></tr><tr><td>安全</td><td>一条夹带的 rm -rf 就可能误删文件；本地自己承担，云端共享环境一条失控命令可能搞崩整个集群</td><td>只能做工具设计者允许的事，不多不少；云端工作流敢接 MCP、绝不敢放开 bash</td></tr></tbody></table>
+<p>云端支持 CLI 的产品，本质都是沙箱 + 权限控制把风险锁起来——成本高，且安全等级仍难追平 MCP。弹幕里也有反驳视角：CLI 本身就有成熟的权限控制（专用低权限账号、容器隔离），"给大模型 root 权限"是用法问题不是 CLI 问题（观点未验证）。<strong>格局判断：CLI 更省 token、更快，会走向个人和轻量场景；MCP 退守对安全、稳定性要求高的企业/云端场景，不会消失。</strong>（行业动向——Perplexity CTO 宣布内部转向 API+CLI、YC 负责人也选 CLI、当红开源 Agent 项目几乎全用内部工具和 CLI——均出自课程转述，未单独核实。）</p>
+<p>层级澄清（弹幕观点，说得对）：MCP 是<strong>协议</strong>，CLI 是<strong>交互形式</strong>，两者本来就不在同一层，"抛弃 MCP 转向 CLI"谈的其实是"给模型接工具时走哪条路径"。它们也不互斥：有弹幕的比喻是"一个管完成任务，一个管标准化输出，更像上下游"。另一个被弹幕反复提到的 MCP 真实短板：<strong>无法按需加载</strong>——想用的工具要就得常驻。解法方向（均为弹幕讨论，未落地验证）：按需挂载重载、tools search（先搜再传）、先用小模型筛出 2~3 个相关工具再发给大模型。</p>
+<h2 id="s7">怎么做<a class="anchor" href="#s7" aria-label="段落链接"></a></h2>
+<p>选型判断（补充）：</p>
+<table><thead><tr><th>场景</th><th>建议</th></tr></thead><tbody><tr><td>个人/本地/轻量自动化，模型自由组合工具</td><td>CLI：一个 bash 工具 + 常见命令，冷门工具补文档</td></tr><tr><td>云端/共享环境、多租户</td><td>MCP 或沙箱化 CLI：权限必须收口</td></tr><tr><td>内部高频、需精确控制行为的核心操作</td><td>MCP：结构化入参可控可测</td></tr><tr><td>流水线式多步任务（筛选→处理→上传）</td><td>CLI 管道：一次调用本地跑完</td></tr></tbody></table>
+<p>自研 CLI 想让 Agent 用得顺手，四条工程要点（补充）：</p>
+<ol><li><strong><code>--json</code> 输出</strong>：把 MCP 的"可控"拿回来——结构化输出机器可解析，不靠脆弱的文本截取。</li><li><strong>稳定退出码</strong>：0 成功、非 0 分类失败，<code>&amp;&amp;</code> 串联流水线才有判断依据。</li><li><strong><code>--help</code> 即文档</strong>：模型看得懂的用法说明，天然就是 agent skill 的素材。</li><li><strong>幂等 + <code>--dry-run</code></strong>：把"安全"拿回来——重复执行不产生副作用，先演练再真跑。</li></ol>
+<p>另一个更彻底的思路（弹幕观点）：换用 PowerShell 或 nushell 这类现代 shell——管道里传的是<strong>结构化数据</strong>，没有 bash 的引号地狱，等于把 CLI 的灵活和 MCP 的可控合到一起（未实测验证）。</p>
+<h2 id="s8">对照自己的项目想一想<a class="anchor" href="#s8" aria-label="段落链接"></a></h2>
+<ol><li>你参与的内部工具 CLI，<code>--help</code> 写全了吗？输出是人读的文本还是机器可解析的结构？Agent 接上它能直接用吗？</li><li>你周围的 Agent 接入了多少个 MCP server？工具说明占了上下文的多少，有没有测算过这部分 token 成本？</li><li>多步自动化任务现在是"模型逐步调度工具"，还是"一条命令/脚本跑到底"？哪种更贴你的场景？</li></ol>
+<h2 id="s9">怎么把它讲清楚<a class="anchor" href="#s9" aria-label="段落链接"></a></h2>
+<ul><li><strong>30 秒版本</strong>：MCP 的账在于工具元信息全进上下文——一个 GitHub server 的 44 个工具说明就约 14,000 token，常驻、每个请求都付；CLI 是渐进式披露，平时零占用，用时才读 <code>--help</code>。效率上 MCP 每步都要回模型调度，CLI 靠 <code>|</code> 和 <code>&amp;&amp;</code> 把工具串成管道本地跑完。但 CLI 输错风险高（引号、注入）、什么都能做也什么都敢删，所以格局是：CLI 走个人轻量，MCP 退守企业云端的高安全场景。自研 CLI 加 <code>--json</code>、退出码、<code>--help</code>、<code>--dry-run</code>，能把两边的好处都拿到。</li><li><strong>可能的追问</strong>：<ol><li><em>模型没人教过，怎么会用 CLI？</em>——常见命令训练语料里海量出现、早已内化；冷门/自研工具补文档即可，工程上叫 agent skill。</li><li><em>那 MCP 会死吗？</em>——不会。结构化 JSON 参数转义可靠、权限收口"只能做设计者允许的事"，在云端共享、多租户场景不可替代；衰减的是比重，不是存在。</li><li><em>为什么不把多步做成一个大 MCP 工具？</em>——理论上一次调用也能干完，但需求稍一变（筛 4K、转 PNG）就得重新开发；CLI 天生组合式，改参数重拼几秒。</li></ol></li><li><strong>诚实边界</strong>：token 数字（44 工具/1683 行/63,703 字符/约 14,268 token）是课程实测口径；行业动向来自视频转述，转述未核实。自己没亲手开发过 MCP server、没做过 MCP/CLI 的成本对比，就别当选型经验讲，讲清楚原理即可。</li></ul>
+<h2 id="s10">自测<a class="anchor" href="#s10" aria-label="段落链接"></a></h2>
+<ol><li>（概念）MCP 模式下"14,000 token 花在哪了"？CLI 模式对应的花费是多少？</li><li>（场景）公司要在云端共享平台上接 AI 自动化，运维问"为什么不直接给 Agent 一个 bash 工具"，你怎么答？</li><li>（复述）不看笔记，把 CLI 的两个优势、MCP 的两张王牌、最终格局讲一遍。</li></ol>
+<details><summary>答案</summary>
+<ol><li>花在 44 个工具的元信息（名称/描述/入参格式）全部进上下文，常驻且每请求都付（全披露）；CLI 平时零占用，用时才读一次 <code>--help</code>（渐进式披露）。</li><li>共享环境里一条失控命令可能影响其他用户甚至搞崩集群；云端产品即使支持 CLI 也是沙箱+权限控制锁住风险，成本高且难达 MCP 的安全等级。MCP 只能做设计者允许的事，不多不少，是这类场景的合理收口。</li><li>CLI 优势=省 token（元信息不进上下文）+ 执行效率高（管道一次跑完，模型不当调度中心）；MCP 王牌=可控（JSON 转义、参数边界清晰）+ 安全（权限收口）；格局=CLI 走个人轻量，MCP 留企业云端。</li></ol>
+</details>
+<h2 id="s11">带走清单<a class="anchor" href="#s11" aria-label="段落链接"></a></h2>
+<ul><li>MCP 工具说明书常驻上下文，一个 server 就上万 token。</li><li>管道 <code>|</code> 和 <code>&amp;&amp;</code> 串命令，一次调用本地跑完。</li><li>CLI 拿可控和安全：<code>--json</code>、退出码、<code>--help</code>、<code>--dry-run</code>。</li></ul>
+<h2 id="s12">暂时跳过<a class="anchor" href="#s12" aria-label="段落链接"></a></h2>
+<ul><li>MCP 协议细节（JSON-RPC、传输方式、server 生命周期）：要接 MCP server 开发时再补。</li><li>function calling 底层机制（模型怎么"决定"调用工具）：需要先懂模型训练与解码，暂不影响选型判断。</li><li>视频提及的厂商动向与项目名（转写失真较严重）：原理比八卦值钱，动向等自己读到一手信源再说。</li></ul>
+</article></div>
+</main>
+
+<footer class="site-footer"><span>&copy; 2026 Miles</span><a href="#top">回到顶部</a></footer>
+</body>
+</html>
