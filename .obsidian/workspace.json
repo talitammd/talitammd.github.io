@@ -1,0 +1,214 @@
+{
+  "main": {
+    "id": "47c134e376d33afc",
+    "type": "split",
+    "children": [
+      {
+        "id": "3e7352eafffafeec",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "8805823d6ecb83be",
+            "type": "leaf",
+            "state": {
+              "type": "empty",
+              "state": {},
+              "icon": "lucide-file",
+              "title": "新标签页"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "f89effb88f616fb5",
+    "type": "split",
+    "children": [
+      {
+        "id": "7ec715abcf591251",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "2adba6531949af49",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-folder-closed",
+              "title": "文件列表"
+            }
+          },
+          {
+            "id": "16f137f58a863297",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "搜索"
+            }
+          },
+          {
+            "id": "a54008c108fff0b3",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-bookmark",
+              "title": "书签"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "b1f66812330a896b",
+    "type": "split",
+    "children": [
+      {
+        "id": "107e772e5b8e5aa3",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "4429c4911890d082",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "反向链接"
+            }
+          },
+          {
+            "id": "2e7a822364d8c7f5",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "出链"
+            }
+          },
+          {
+            "id": "6d023fc765a5395b",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "标签"
+            }
+          },
+          {
+            "id": "bc9163a6b5148d11",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "添加笔记属性"
+            }
+          },
+          {
+            "id": "05f4a40954f85709",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "大纲"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:打开快速切换": false,
+      "graph:查看关系图谱": false,
+      "canvas:新建白板": false,
+      "daily-notes:打开/创建今天的日记": false,
+      "templates:插入模板": false,
+      "command-palette:打开命令面板": false,
+      "bases:新建数据库": false
+    }
+  },
+  "active": "8805823d6ecb83be",
+  "lastOpenFiles": [
+    "数据平台和数据结构/示例-第二篇笔记.md",
+    "数据平台和数据结构/示例-一篇笔记的结构.md",
+    "数据平台和数据结构/数仓四层接住月报.md",
+    "数据平台和数据结构/为什么SQL全对还是会踩坑.md",
+    "数据平台和数据结构/数据库实战（二）.md",
+    "数据平台和数据结构/为什么SQL全对还是会踩坑/index.html",
+    "数据平台和数据结构/为什么SQL全对还是会踩坑",
+    "数据平台和数据结构/数仓四层接住月报/index.html",
+    "数据平台和数据结构/数仓四层接住月报",
+    "数据平台和数据结构/大数据仓库换底座/index.html",
+    "数据平台和数据结构/大数据仓库换底座",
+    "数据平台和数据结构/大数据仓库换底座.md",
+    "数据平台和数据结构/数据库实战（一）.md",
+    "_template/讲稿转笔记-prompt.md",
+    "_template/笔记模板.md",
+    "Miles/欢迎.md",
+    "部署SOP.md",
+    "Pasted image 20261211152619.png",
+    "Pasted image 20261214161350.png",
+    "Pasted image 20261213220454.png",
+    "Pasted image 20261213220012.png",
+    "Pasted image 20261213215748.png",
+    "Pasted image 20261211175508.png",
+    "Pasted image 20261211165405.png",
+    "Pasted image 20261211160108.png",
+    "Pasted image 20261211153353.png",
+    "数据平台和数据结构/数据仓库.md"
+  ]
+}

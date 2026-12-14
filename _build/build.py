@@ -19,7 +19,7 @@ import sys
 from datetime import date
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SKIP = {"assets", "_build", "_template"}
+SKIP = {"assets", "_build", "_template", "Miles"}   # Miles 为 Obsidian 私人笔记目录，不进站点
 SITE = {}
 
 FAVICON = ("%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E"
@@ -355,7 +355,7 @@ def clean_stale(generated):
         if path.exists():
             path.unlink()
         folder = path.parent
-        while folder != ROOT and not any(folder.iterdir()):   # 只移除空文件夹
+        while folder != ROOT and folder.exists() and not any(folder.iterdir()):   # 只移除空文件夹
             folder.rmdir()
             folder = folder.parent
 

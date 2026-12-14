@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据涨了一百倍，单机数仓装不下了怎么办：换底座，不换思想 · Miles 的知识主页</title>
+<meta name="description" content="HDFS 存得下、搬计算算得动、四板斧查得快">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='44' font-family='Helvetica,Arial' font-size='34' font-weight='600' fill='%23fff' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body id="top">
+<div class="atmosphere" aria-hidden="true"><span class="dune dune-one"></span><span class="dune dune-two"></span><span class="dune dune-three"></span></div>
+<header class="site-header">
+<a class="brand" href="../../index.html"><span class="brand-mark">M</span><span><strong>Miles</strong><small>知识主页</small></span></a>
+<nav class="site-nav" aria-label="主导航"><a href="../../index.html">首页</a><a href="../../about.html">关于</a></nav>
+<a class="nav-cta" href="https://github.com/talitammd" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.36-3.87-1.36-.53-1.32-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.75 2.7 1.25 3.36.95.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.05.78 2.13v3.16c0 .31.2.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg></a>
+</header>
+
+<main class="detail-page">
+<nav class="breadcrumb"><a href="../../index.html">首页</a><span>/</span><a href="../../数据平台和数据结构/index.html">数据库</a><span>/</span><span>数据涨了一百倍，单机数仓装不下了怎么办：换底座，不换思想</span></nav>
+<div class="post-wrap"><article class="post">
+<header class="page-hero"><h1>数据涨了一百倍，单机数仓装不下了怎么办：换底座，不换思想</h1><p class="page-meta"><time datetime="2026-12-14">2026-12-14</time></p></header>
+<h2 id="s1">这一讲解决什么问题<a class="anchor" href="#s1" aria-label="段落链接"></a></h2>
+<p>商城爆发式增长：日订单 3 万→300 万，订单表 500 万行→30 亿行（约 1.5TB），点击流日志（用户每次浏览/点击/加购前端记一条）每天新增 2TB。原来那套跑得很好的单机数仓：凌晨抽数 30 亿行要 10 小时起步；单机磁盘 2~8TB，光日志两天装满；订单 join 点击流的全链路加工要以天计。关键判断：<strong>数仓的思想（四层分工、口径统一、预聚合）全都没错，堵的是跑这些方法的那台单机</strong>——磁盘小、算力小、只有一台。这一讲讲换底座：怎么存得下、算得动、查得快。</p>
+<h2 id="s2">什么时候会用到<a class="anchor" href="#s2" aria-label="段落链接"></a></h2>
+<ul><li>听到 HDFS、Hive、Spark、ClickHouse 这些词，想知道各自解决什么问题时</li><li>数据团队说"把数仓搬上大数据平台"，想懂什么不变、什么变时</li><li>技术交流中被问"单机数据库和大数据平台的区别"时</li></ul>
+<h2 id="s3">核心概念<a class="anchor" href="#s3" aria-label="段落链接"></a></h2>
+<h3 id="s4">1. HDFS：把数据切块散存 100 台机器<a class="anchor" href="#s4" aria-label="段落链接"></a></h3>
+<pre><code>                ┌─────────────────────┐
+                │ 主节点(管家)          │
+                │ 只记目录:哪文件切了哪些块│
+                │ 每块在哪台机器(很小)    │
+                └──────────┬──────────┘
+       ┌─────────┬─────────┼─────────┬─────────┐
+       ▼         ▼         ▼         ▼         ▼
+   ┌───────┐ ┌───────┐ ┌───────┐ ┌───────┐  ...共100台
+   │机器1    │ │机器2   │ │机器3   │ │机器4   │
+   │块1,块5,9│ │块1,块7 │ │块2,块5 │ │块3,块7 │
+   └───────┘ └───────┘ └───────┘ └───────┘
+   每块默认128MB，每块同时存3份在不同机器(三副本)
+</code></pre>
+<ul><li><strong>一句话解释</strong>：HDFS（Hadoop Distributed File System，Hadoop 分布式文件系统）是"管家 + 仓库管理员"两种角色：主节点只记目录（哪个文件切成哪些块、每块在哪台机器，坏了推选替补，要恢复的只是目录）；100 台存储节点各自管本地磁盘上的块，不理解数据含义。用起来像一块超大的磁盘——写文件路径，切块、寻址、副本全由它自己做。</li><li><strong>打个比方</strong>：仓库保管员只管货架上的箱子，不管箱子里装的是什么。</li><li><strong>容易搞混</strong>：三副本意味着磁盘利用率只有 1/3（6400TB 实际可存约 2100TB）——用空间换可靠，坏一台管家自动补拷一份、不停机。块 128MB 是折中：太大（如 10GB）则坏一块重传太重、并行任务粒度太粗；太小（如 1KB）则几亿块把管家目录撑爆，记账开销比数据还大。</li></ul>
+<h3 id="s5">2. 搬计算不搬数据：MapReduce<a class="anchor" href="#s5" aria-label="段落链接"></a></h3>
+<pre><code>错误做法: 30亿行 ──网络搬运1.5TB──▶ 一台强机统一算  ✗ 网络是瓶颈,且每步加工都要搬一遍
+
+正确做法: 计算任务发到数据所在的机器
+   机器1(3000万行) ─┐
+   机器2(3000万行) ─┤  Map:各自算,逐行抄出"品类,金额"小卡片
+   ...              │  (100台同时干,互不等待)
+   机器100          ─┘
+        │只回传小结果(100台加起来几MB)
+        ▼
+   Reduce: 同品类卡片聚到一处求和 → 数码2.1亿 / 家居0.8亿
+</code></pre>
+<ul><li><strong>一句话解释</strong>：把 30 亿行下载到一台强机上算是灾难——网络传 1.5TB 很久，且数仓加工不止一步、每步都要搬一遍。正确做法是<strong>数据在哪台机器，就把计算任务发到哪台机器</strong>，各自算自己的 1%，只把很小的中间结果传回来合并。MapReduce 是这套思想的自动化框架：Map=各自算，Reduce=汇总；任务怎么分、机器坏了怎么办都由框架管。</li><li><strong>打个比方</strong>：30 个老师各改 10 份卷子，最后只传成绩单不传卷子。</li><li><strong>容易搞混</strong>：写 MapReduce 要写 Java，门槛高。<strong>Hive 的价值就是把 SQL 翻译成 MapReduce 任务</strong>——数仓那套四层加工 SQL 原样能跑。Hive 每步落盘（稳但慢，适合凌晨跑批）；<strong>Spark 中间结果留内存</strong>（快 10~100 倍，容错靠从检查点重算弱一点，多步加工首选）。两者可并存。</li></ul>
+<h3 id="s6">3. 查得快的四板斧：少碰 + 并行<a class="anchor" href="#s6" aria-label="段落链接"></a></h3>
+<table><thead><tr><th>板斧</th><th>一句话原理</th><th>治什么病</th></tr></thead><tbody><tr><td>分区</td><td>建表时 <code>PARTITIONED BY (dt)</code>，按业务日期分目录；查询 WHERE 带日期条件就只开相关目录（两年 720 个目录只开 11 月的 30 个）</td><td>扫了不该扫的行</td></tr><tr><td>分桶</td><td>目录内再按 user_id 打散成 32 个桶，同一用户永远在同一桶</td><td>数据倾斜（有的节点撑死有的饿死）、按用户定位</td></tr><tr><td>列式存储</td><td>同列的值连续存（如 ORC 格式），查 4 列只读 4 个列块、不读其余 56 列；同类数据长得像，压缩率还高好几倍</td><td>读了不该读的列</td></tr><tr><td>MPP</td><td>Massively Parallel Processing（大规模并行处理）：一条 SQL 拆 100 份、100 台同时查各自算本地最后拼结果，全程内存</td><td>单机算力天花板，要秒级交互</td></tr></tbody></table>
+<ul><li><strong>容易搞混</strong>：数据库索引也是"少碰数据"，但它解决"找某几行"；扫大半张表的分析查询靠的是上面这套<strong>提前组织好数据</strong>。</li></ul>
+<h2 id="s7">怎么做<a class="anchor" href="#s7" aria-label="段落链接"></a></h2>
+<p>搬家四步——表名不变、加工 SQL 几乎不变，变的是建表语句：</p>
+<ol><li><strong>建表换 Hive 版</strong>：字段照抄，加 <code>PARTITIONED BY (dt date)</code> 按日分区、<code>STORED AS ORC</code> 列式格式。注意和 MySQL 的三处差异：没有 PRIMARY KEY 和索引（30 亿行上维护 B+ 树是沉重负担，分层加工不需要按主键点查，加速改靠分区+列存+桶）；InnoDB 按行存变成 ORC 按列存；一整张大表变成按 dt 分的目录。也没有逐行 INSERT——同步工具直接把文件写进 HDFS 目录，一句 <code>ALTER TABLE ADD PARTITION</code> 挂上。</li><li><strong>DWD 拼维度</strong>：<code>INSERT INTO dwd_order_detail SELECT 订单字段+category+brand FROM ods_orders JOIN ods_products</code>——和原数仓一模一样，被翻译成 100 台机器各自 join。</li><li><strong>DWS 预聚合</strong>：只多写一个分区名 <code>INSERT ... PARTITION (dt='2026-11-26')</code>，逻辑没变。</li><li>四层就位、凌晨流水线照跑：加工窗口从 10 小时变 40 分钟。</li></ol>
+<p>验收——同一条 11 月品类 GMV 查询，每加一个优化跑一次：</p>
+<table><thead><tr><th>优化</th><th>耗时</th><th>变化</th></tr></thead><tbody><tr><td>裸 Hive</td><td>25 分钟</td><td>30 亿行全扫、60 列全读</td></tr><tr><td>+ 按日分区</td><td>3 分钟</td><td>只扫 11 月 30 个目录；WHERE 本来就带日期，零改动</td></tr><tr><td>+ 列存 / MPP / DWS 聚合表兜底</td><td>3 秒</td><td>CTO 当场点开当场看</td></tr></tbody></table>
+<p>单机数仓 vs 大数据仓库，一张表收官：</p>
+<table><thead><tr><th></th><th>单机数仓</th><th>大数据仓库</th></tr></thead><tbody><tr><td>数据规模</td><td>GB ~ TB</td><td>TB ~ PB</td></tr><tr><td>存储</td><td>一台服务器的磁盘</td><td>HDFS：100 台、切块、三副本</td></tr><tr><td>计算</td><td>单机算力</td><td>Hive/Spark：任务发到数据所在机器并行</td></tr><tr><td>查询</td><td>预聚合后 30ms（500 万行）</td><td>分区+列存+MPP 后 3 秒（30 亿行）</td></tr><tr><td>成本</td><td>数据翻倍就换更贵的单机</td><td>加几台廉价机器，线性增长</td></tr><tr><td>容错</td><td>单点坏 = 全部停止</td><td>坏一台自动补副本，不停机</td></tr><tr><td><strong>不变</strong></td><td>四层分层、维度建模、口径统一、T+1</td><td><strong>原样保留，一个名字都不用改</strong></td></tr></tbody></table>
+<h2 id="s8">对照自己的项目想一想<a class="anchor" href="#s8" aria-label="段落链接"></a></h2>
+<ol><li>你项目的报表/统计跑在什么引擎上？如果数据量涨 100 倍，哪一步先崩：同步、存储还是计算？</li><li>你接触的表有按日期分区吗？取数时 WHERE 带没带分区键？没带的话引擎只能全分区扫。</li><li>后端开发在数仓体系里最常直接接触的是 ADS 结果表和取数 SQL——你平时取数碰的是哪层，有没有不小心直接查过明细层？</li></ol>
+<h2 id="s9">怎么把它讲清楚<a class="anchor" href="#s9" aria-label="段落链接"></a></h2>
+<ul><li><strong>30 秒版本</strong>：数据仓库的思想（四层流水线、口径统一、只追加）几十年没变，变的是底座。存得下靠 HDFS 把数据切 128MB 块、三副本散到 100 台廉价机器；算得动靠"搬计算不搬数据"——MapReduce/Hive/Spark 把任务发到数据所在机器并行，只传小结果；查得快靠四板斧：分区少扫目录、列存少读列、分桶防倾斜、MPP 百台并行。团队的 SQL 几乎不用改，换个建表语句就把数仓搬上集群。</li><li><strong>可能的追问</strong>：<ol><li><em>为什么不买台顶级单机？</em>——单机配置翻 10 倍价格翻几十倍；2TB/天的日志增速下，再大的单机也只是晚点装满；且机器越大坏一次损失越大。</li><li><em>为什么不分库分表扛？</em>——按订单尾号分库对"记录交易"好用（写入一步定位）；但分析要全量算：算全商城 GMV 得遍历几十台机器再手工加回来，join 品类表也拼不起来。数据分析和数据记录是两回事，要不同设施。</li><li><em>Hive 和 Spark 选哪个？</em>——Hive 每步落盘、断电可重跑，稳但慢，适合凌晨批跑；Spark 中间结果留内存、快 10~100 倍，容错靠检查点重算；白天交互查询另走 MPP 引擎（ClickHouse、Doris），秒级返回。</li></ol></li><li><strong>诚实边界</strong>：这套是课程学到的原理；没真运维过 Hadoop 集群，就别当"搭过大数据平台"讲。把"数仓思想不变、底座换了"这个判断讲清楚，已经够扎实。</li></ul>
+<h2 id="s10">自测<a class="anchor" href="#s10" aria-label="段落链接"></a></h2>
+<ol><li>（概念）128MB 的块和三副本，各自解决什么问题、各有什么代价？</li><li>（场景）同事说"把 30 亿行订单下载到一台大内存机器上统一算"，你怎么劝？</li><li>（复述）不看笔记，把"存得下、算得动、查得快"分别靠什么讲一遍。</li></ol>
+<details><summary>答案</summary>
+<ol><li>128MB 是折中的块大小——太大则坏一块重传太重、并行任务粒度太粗（一台算太久大家干等）；太小则块数爆炸、管家目录记账开销比数据本身还大。三副本解决容错——同时坏三台才丢数据，坏一台自动补拷；代价是磁盘利用率只有 1/3。</li><li>搬数据是灾难：网络传 1.5TB 要很久，且数仓加工不止一步、每步都要搬一遍；正确做法是搬计算——把任务发到数据所在的机器各自算 1%，只传回几 MB 的中间结果（品类的局部和），再合并。</li><li>对照"怎么做"末尾那张对比表复述：HDFS 存、MapReduce/Hive/Spark 算、分区/分桶/列存/MPP 查。</li></ol>
+</details>
+<h2 id="s11">带走清单<a class="anchor" href="#s11" aria-label="段落链接"></a></h2>
+<ul><li>思想不变、底座换：四层照旧，机器 1 台变 100 台。</li><li>搬计算不搬数据，只传小结果。</li><li>四板斧：分区少扫、列存少读、分桶防斜、MPP 并行。</li></ul>
+<h2 id="s12">暂时跳过<a class="anchor" href="#s12" aria-label="段落链接"></a></h2>
+<ul><li>数据湖与湖仓一体：下一讲的内容，先记一句话——湖存原始日志（便宜量大），仓存结构化高质量数据，两者正在合流。</li><li>MapReduce 工程细节（任务均衡、检查点重算）：框架自动处理，用到再学。</li><li>Greenplum 等具体 MPP 产品和引擎演进史：记住"每代换的是引擎、不换分层和建模"就够了。</li></ul>
+</article></div>
+</main>
+
+<footer class="site-footer"><span>&copy; 2026 Miles</span><a href="#top">回到顶部</a></footer>
+</body>
+</html>

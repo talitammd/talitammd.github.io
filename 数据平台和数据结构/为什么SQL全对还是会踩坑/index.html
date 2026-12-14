@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>为什么 SQL 全对，系统还是会慢、会超卖、会连不上 · Miles 的知识主页</title>
+<meta name="description" content="数据量和并发上来之后，数据库的五个经典坑和排查地图">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='44' font-family='Helvetica,Arial' font-size='34' font-weight='600' fill='%23fff' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body id="top">
+<div class="atmosphere" aria-hidden="true"><span class="dune dune-one"></span><span class="dune dune-two"></span><span class="dune dune-three"></span></div>
+<header class="site-header">
+<a class="brand" href="../../index.html"><span class="brand-mark">M</span><span><strong>Miles</strong><small>知识主页</small></span></a>
+<nav class="site-nav" aria-label="主导航"><a href="../../index.html">首页</a><a href="../../about.html">关于</a></nav>
+<a class="nav-cta" href="https://github.com/talitammd" target="_blank" rel="noopener" aria-label="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.36-3.87-1.36-.53-1.32-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.75 2.7 1.25 3.36.95.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.05.78 2.13v3.16c0 .31.2.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg></a>
+</header>
+
+<main class="detail-page">
+<nav class="breadcrumb"><a href="../../index.html">首页</a><span>/</span><a href="../../数据平台和数据结构/index.html">数据库</a><span>/</span><span>为什么 SQL 全对，系统还是会慢、会超卖、会连不上</span></nav>
+<div class="post-wrap"><article class="post">
+<header class="page-hero"><h1>为什么 SQL 全对，系统还是会慢、会超卖、会连不上</h1><p class="page-meta"><time datetime="2026-12-09">2026-12-09</time></p></header>
+<h2 id="s1">这一讲解决什么问题<a class="anchor" href="#s1" aria-label="段落链接"></a></h2>
+<p>练手项目里跑得好好的 SQL，到了百万行、高并发的真实商城：同一条查询从毫秒变 8 秒；100 件库存卖出 103 件；大促晚上报 too many connections、下单全线失败。这些 SQL 语法全对、逻辑也没错——坑出在表设计、数据量被放大、并发互相干扰。这一讲给一张排查地图：每个坑的病根在数据库的哪一层。</p>
+<h2 id="s2">什么时候会用到<a class="anchor" href="#s2" aria-label="段落链接"></a></h2>
+<ul><li>接口上线后越用越慢，要定位是代码慢还是数据库慢时</li><li>抢购/大促前，检查扣库存这类并发写会不会出错时</li><li>高峰期报 too many connections，排查事务和连接池写法时</li></ul>
+<h2 id="s3">先看地图：一条 SQL 要过几关<a class="anchor" href="#s3" aria-label="段落链接"></a></h2>
+<pre><code>Java 三层:  Controller(接单/校验) → Service(业务逻辑) → Mapper(翻译成 SQL)
+                                  │
+                                  ▼
+MySQL 五关: 连接器 → 解析器 → 优化器 → 执行器 → InnoDB 引擎
+              ▲                    ▲                   ▲
+         坑3 连接爆            坑1 慢SQL            坑2 超卖
+       (水管不够/被攥)     (优化器选了全表扫描)    (引擎层的锁没守住)
+</code></pre>
+<h2 id="s4">核心概念<a class="anchor" href="#s4" aria-label="段落链接"></a></h2>
+<h3 id="s5">1. 全表扫描与索引<a class="anchor" href="#s5" aria-label="段落链接"></a></h3>
+<ul><li><strong>一句话解释</strong>：没有可用索引时，数据库找数据只有一种方式——从第一行逐行看到最后一行，叫全表扫描（EXPLAIN 里 type=ALL）。索引像书的目录，底层是 B+ 树（一种排好序的多层目录树，几亿行也只要 3 次左右跳转）。查张三的订单走目录毫秒返回；算总账的聚合要摸遍大半张表，索引帮不了——那是数据仓库要解决的事。</li><li><strong>打个比方</strong>：没目录的书逐页翻 vs 有目录一步定位。</li><li><strong>容易搞混</strong>：慢 SQL 常常不是代码变差了，是数据被放大了——几千行全表扫几毫秒，百万行同一条 SQL 就是几秒。今天没问题的 SQL 不代表明天没问题。</li></ul>
+<h3 id="s6">2. 悲观锁与乐观锁<a class="anchor" href="#s6" aria-label="段落链接"></a></h3>
+<ul><li><strong>一句话解释</strong>：并发改同一行时，"先查再改"中间有时间缝——两个请求都查到库存 1、都判断够、都扣减，库存变负数（超卖）。悲观锁 <code>SELECT ... FOR UPDATE</code> 先把行锁死，后来者排队等提交；乐观锁在 UPDATE 里带条件 <code>WHERE stock &gt; 0 AND version = 5</code>，谁先改成功谁赢，输的那方（影响行数=0）由代码决定重试。</li><li><strong>打个比方</strong>：1000 人抢 100 件（冲突多）→ 悲观排队；100 人各改各的资料（冲突少）→ 乐观重试。</li><li><strong>容易搞混</strong>：锁的 WHERE 必须走索引，否则行锁会升级成锁全表，直接把库拖死。</li></ul>
+<h3 id="s7">3. 连接池<a class="anchor" href="#s7" aria-label="段落链接"></a></h3>
+<ul><li><strong>一句话解释</strong>：Java 和 MySQL 是两个进程，通信前要先建一条 TCP "水管"（建一次几十毫秒）。连接池就是启动时建好 20 根水管，请求借一根、用完<strong>还回去</strong>（不是关掉），省掉现建现扔的开销，连接数还可控。</li><li><strong>打个比方</strong>：店里的座位——爆掉只有一个原因：占座速度 &gt; 腾座速度。</li><li><strong>容易搞混</strong>：池不是越大越好，经验公式：连接数 ≈ CPU 核数 × 2 + 磁盘数，200 个连接抢 8 个 CPU 全在排队。最常见的病根是<strong>长事务</strong>：事务里调了个 3 秒的外部接口，等于攥着水管干等 3 秒。</li></ul>
+<h2 id="s8">怎么做<a class="anchor" href="#s8" aria-label="段落链接"></a></h2>
+<h3 id="s9">慢 SQL 标准五步<a class="anchor" href="#s9" aria-label="段落链接"></a></h3>
+<table><thead><tr><th>步骤</th><th>动作</th><th>要点</th></tr></thead><tbody><tr><td>1 找</td><td>从慢查询日志里揪出它</td><td>开慢日志是一行配置的事</td></tr><tr><td>2 拍片</td><td><code>EXPLAIN</code> 这条 SQL</td><td>盯三列：type（=ALL 全表扫描，红灯）、key（=NULL 没走索引）、rows（预估扫多少行）</td></tr><tr><td>3 下药</td><td>建索引 / 改写法</td><td>联合索引：等值列在前、范围列在后（范围列一用上，后面的列就续不上）</td></tr><tr><td>4 验证</td><td>再跑一遍 EXPLAIN</td><td>type 升级、rows 骤降才算数，不凭感觉调优</td></tr><tr><td>5 观察</td><td>上线看读写两端</td><td>EXPLAIN 只算读的账；每个索引都拖慢写入，写多读少的表要克制</td></tr></tbody></table>
+<p>索引悄悄失效的四种写法：索引列上套函数、隐式类型转换（phone 是 varchar 却传数字）、<code>LIKE '%xx'</code> 前导模糊、<code>OR</code> 连了没索引的列。</p>
+<h3 id="s10">扣库存三种写法<a class="anchor" href="#s10" aria-label="段落链接"></a></h3>
+<table><thead><tr><th>写法</th><th>关键语句</th><th>结果</th></tr></thead><tbody><tr><td>先查再改（错误示范）</td><td>SELECT 库存 → Java 判断 &gt;0 → UPDATE 扣减</td><td>检查和扣减之间有缝，两个请求都通过 → 超卖</td></tr><tr><td>悲观锁</td><td>BEGIN; SELECT ... FOR UPDATE; UPDATE; COMMIT</td><td>安全；并发压成串行，适合冲突多的场景</td></tr><tr><td>乐观锁</td><td>UPDATE ... WHERE stock&gt;0 AND version=5</td><td>不排队；影响行数=0 时由代码重试，适合冲突少的场景</td></tr></tbody></table>
+<p>变体（补充）：抢任务/防重复推送，用<strong>唯一索引兜底</strong> + 条件 UPDATE <code>WHERE status='待执行'</code>；多台机器抢任务再加租约 <code>OR lease_until &lt; NOW()</code>，机器宕机后租约到期、别的机器自动接管。</p>
+<h3 id="s11">深分页：LIMIT 1000000, 10 为什么慢<a class="anchor" href="#s11" aria-label="段落链接"></a></h3>
+<p>数据库不是"直接跳到第 100 万行"，而是逐行数过 100 万行再扔掉、只留 10 行。按场景二选一：</p>
+<table><thead><tr><th>场景</th><th>方案</th><th>写法</th></tr></thead><tbody><tr><td>无限下拉（不需要跳页）</td><td>游标分页</td><td><code>WHERE id &gt; 上一页最后一条id LIMIT 10</code>，翻多深都快</td></tr><tr><td>后台列表（要跳页）</td><td>延迟关联</td><td>先只 SELECT id（在覆盖索引里，快）裁出这页的 10 个，再回表取整行；或干脆限制最大页数</td></tr></tbody></table>
+<p>两个防呆（补充）：列表查询别 <code>SELECT *</code> 把大字段带出来；动态拼 <code>IN (...)</code> 前先判空，空列表会拼出非法 SQL。</p>
+<h3 id="s12">建表把关清单<a class="anchor" href="#s12" aria-label="段落链接"></a></h3>
+<p>建表那几分钟是成本最低的把关时机——500 万行的表改一列要锁几个小时。</p>
+<ul><li>金额：DECIMAL 定点数，或按"分"存整数。别用 FLOAT/DOUBLE——二进制近似值，几十次加减后误差累积，对账差一分钱是事故。</li><li>时间：DATETIME。存字符串格式管不住，排序会乱。</li><li>能 NOT NULL 就 NOT NULL：NULL 是"未知"，COUNT 不计它、<code>=NULL</code> 永远查不出、索引统计失真。</li><li>主键：自增 BIGINT（新行永远追加在最后一页，顺序写快；UUID 随机插入会导致页分裂，写入明显变慢）。</li><li>外键用<strong>逻辑外键</strong>：列上存 ID + 索引，一致性在代码里校验（先查一次，查不到抛业务异常）。物理外键写入时要查父表加锁，高并发下是瓶颈，将来分库分表直接失效。</li><li>软删除按需加：会被用户"误删反悔"的实体表加 is_deleted；流水/日志/消息表天然只增不改，靠状态字段管生命周期即可。</li><li>大表成长阶梯：建对索引 → 读写分离 → 冷热拆分归档 → 实在不行水平拆表。每一步都比下一步便宜，顺序反了就是烧钱。</li></ul>
+<h2 id="s13">对照自己的项目想一想<a class="anchor" href="#s13" aria-label="段落链接"></a></h2>
+<ol><li>你项目里最慢的那条 SQL，EXPLAIN 出来 type 和 rows 各是多少？联合索引的列顺序和查询条件对得上吗？</li><li>扣库存/扣余额/抢任务的代码属于三种写法里的哪一种？锁的 WHERE 走的是索引还是主键？</li><li>有没有 @Transactional 事务里包着外部 HTTP/RPC 调用？连接池大小是多少，配的依据是什么？</li></ol>
+<h2 id="s14">怎么把它讲清楚<a class="anchor" href="#s14" aria-label="段落链接"></a></h2>
+<ul><li><strong>30 秒版本</strong>：练手项目不出事不是因为代码好，是数据量小。真实系统里，慢 SQL 多半是数据放大后的全表扫描，EXPLAIN 看 type 和 rows 就能确诊，索引按"等值在前、范围在后"设计；超卖是"先查再改"的时间缝，用 FOR UPDATE 排队或版本号条件 UPDATE；连接爆最常见的根是长事务攥着连接不放——事务要短，外部调用踢出事务（可用事务监听器挂到提交后再执行）。</li><li><strong>可能的追问</strong>：<ol><li><em>加了索引为什么还是慢？</em>——先 EXPLAIN 确认真走了：函数包列、隐式类型转换、前导模糊、OR 连无索引列都会让索引失效；另外聚合算总账要扫大半张表，索引本来就不适用。</li><li><em>FOR UPDATE 有什么坑？</em>——WHERE 不走索引会升级成锁全表；同事务锁完重读要小心 MyBatis 一级缓存返回加锁前的旧数据；死锁靠全员按固定顺序加锁预防，代码要接住回滚并重试整个事务。</li><li><em>连接池怎么定大小？</em>——先排查三件事：异常路径忘还（泄漏）、长事务攥太久（事务里调外部接口）、实例数×池大小超了数据库上限。</li></ol></li><li><strong>诚实边界</strong>：EXPLAIN/索引/锁/连接池是课程里学的方法；自己项目里真正跑过 EXPLAIN、亲手建过联合索引、处理过超卖或连接问题的，才能当经验讲——分清"知道"和"做过"。</li></ul>
+<h2 id="s15">自测<a class="anchor" href="#s15" aria-label="段落链接"></a></h2>
+<ol><li>（概念）type=ALL、key=NULL、rows=500万，分别说明什么？</li><li>（场景）大促 0 点开抢，最后 1 件库存 500 人同时下单，你的代码怎么保证只卖出去 1 件？</li><li>（复述）不看笔记，把"SQL 全对但系统出问题"的三个坑和各自的病根讲一遍。</li></ol>
+<details><summary>答案</summary>
+<ol><li>type=ALL 全表扫描；key=NULL 没用上任何索引；rows=500万 预估扫 500 万行——三个红灯一条 SQL 全占了。</li><li>两个安全写法任选其一：悲观——BEGIN 后 SELECT ... FOR UPDATE 锁住这行，500 人排队，先到的扣成功提交；乐观——<code>UPDATE 库存表 SET stock=stock-1 WHERE id=? AND stock&gt;0</code>，只有一个人影响行数=1，其余 499 人影响行数=0，代码提示已售罄（或重试）。WHERE 必须走主键/索引。</li><li>对照上面的地图：慢 SQL 病根在优化器选了全表扫描；超卖病根在引擎层——"先查再改"没锁；连接爆病根在连接器层——长事务/泄漏把水管攥干。</li></ol>
+</details>
+<h2 id="s16">带走清单<a class="anchor" href="#s16" aria-label="段落链接"></a></h2>
+<ul><li>慢 SQL 五步：找、EXPLAIN、下药、验证、读写都看。</li><li>并发改一行：冲突多 FOR UPDATE 排队，冲突少条件 UPDATE 重试。</li><li>事务要短，外部调用踢出事务。</li></ul>
+<h2 id="s17">暂时跳过<a class="anchor" href="#s17" aria-label="段落链接"></a></h2>
+<ul><li>MVCC（多版本并发控制）与快照读原理：需要先懂 undo 日志和版本链，普通 SELECT 不加锁靠它。</li><li>间隙锁与幻读的细节：极端并发下才有意义，先记住默认隔离级别已挡住脏读和不可重复读。</li><li>Redis / MongoDB 选型：真遇到缓存热点、字段不固定的数据时再展开。</li></ul>
+</article></div>
+</main>
+
+<footer class="site-footer"><span>&copy; 2026 Miles</span><a href="#top">回到顶部</a></footer>
+</body>
+</html>
